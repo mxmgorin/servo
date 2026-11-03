@@ -411,6 +411,16 @@ impl ResourceChannelManager {
         receiver
     }
 
+    /// Writes the state kept across restarts to the storage directory.
+    fn persist(&self, http_state: &HttpState) {
+        let auth_cache = http_state.auth_cache.read();
+        servo_base::write_json_to_file(&*auth_cache, &self.storage_directory, "auth_cache.json");
+        let jar = http_state.cookie_jar.read();
+        servo_base::write_json_to_file(&*jar, &self.storage_directory, "cookie_jar.json");
+        let hsts = http_state.hsts_list.read();
+        servo_base::write_json_to_file(&*hsts, &self.storage_directory, "hsts_list.json");
+    }
+
     /// Returns false if the thread should exit.
     fn process_msg(
         &mut self,
@@ -704,18 +714,9 @@ impl ResourceChannelManager {
                     .unwrap_or_default();
                 sender.send_or_ignore(total);
             },
+            CoreResourceMsg::Persist => self.persist(http_state),
             CoreResourceMsg::Exit(sender) => {
-                let auth_cache = http_state.auth_cache.read();
-                servo_base::write_json_to_file(
-                    &*auth_cache,
-                    &self.storage_directory,
-                    "auth_cache.json",
-                );
-                let jar = http_state.cookie_jar.read();
-                servo_base::write_json_to_file(&*jar, &self.storage_directory, "cookie_jar.json");
-                let hsts = http_state.hsts_list.read();
-                servo_base::write_json_to_file(&*hsts, &self.storage_directory, "hsts_list.json");
-
+                self.persist(http_state);
                 self.resource_manager.exit();
 
                 let _ = sender.send(());
