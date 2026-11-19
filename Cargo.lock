@@ -9438,6 +9438,7 @@ dependencies = [
  "image",
  "log",
  "malloc_size_of_derive",
+ "png",
  "rand 0.10.5",
  "serde",
  "servo-base",
