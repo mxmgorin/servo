@@ -40,6 +40,7 @@ use crate::dom::document::{Document, RenderingUpdateReason};
 use crate::dom::domrectreadonly::DOMRectReadOnly;
 use crate::dom::element::Element;
 use crate::dom::html::htmliframeelement::HTMLIFrameElement;
+use crate::dom::html::htmlimageelement::HTMLImageElement;
 use crate::dom::intersectionobserverentry::IntersectionObserverEntry;
 use crate::dom::node::{Node, NodeTraits};
 use crate::dom::window::Window;
@@ -93,7 +94,8 @@ pub type IntersectionRoot = Option<UnrootedElementOrDocument>;
 pub(crate) enum IntersectionObserverCallbackKind {
     /// A JavaScript function passed to `new IntersectionObserver(callback)`.
     Script(TracedCallback<IntersectionObserverCallback>),
-    /// The observer used for lazy-loading iframes. It runs Rust code instead of a script callback.
+    /// The observer used for lazy-loading iframes and images. It runs Rust code instead of a
+    /// script callback.
     /// <https://html.spec.whatwg.org/multipage/#lazy-load-intersection-observer>
     LazyLoad,
 }
@@ -232,6 +234,8 @@ impl IntersectionObserver {
     pub(crate) fn new_lazy_load(cx: &mut JSContext, window: &Window) -> DomRoot<Self> {
         let mut init = IntersectionObserverInit::empty();
         init.scrollMargin = Some(DOMString::from(LAZY_LOAD_SCROLL_MARGIN));
+        // The intersection computation applies the scroll margin only below the root.
+        init.rootMargin = Some(DOMString::from(LAZY_LOAD_SCROLL_MARGIN));
 
         Self::new(
             cx,
@@ -463,12 +467,13 @@ impl IntersectionObserver {
                         continue;
                     }
                     let target = entry.Target();
-                    // Servo only lazy loads iframes so far.
-                    let Some(iframe) = target.downcast::<HTMLIFrameElement>() else {
-                        continue;
-                    };
+                    let iframe = target.downcast::<HTMLIFrameElement>();
+                    let image = target.downcast::<HTMLImageElement>();
                     // Step 2. If resumptionSteps is null, then continue.
-                    if !iframe.has_lazy_load_resumption_steps() {
+                    let has_resumption_steps = iframe
+                        .is_some_and(HTMLIFrameElement::has_lazy_load_resumption_steps) ||
+                        image.is_some_and(HTMLImageElement::has_lazy_load_resumption_steps);
+                    if !has_resumption_steps {
                         continue;
                     }
                     // Step 3. Stop intersection-observing entry.target.
@@ -476,7 +481,11 @@ impl IntersectionObserver {
                         .owner_document()
                         .stop_intersection_observing_a_lazy_loading_element(cx.no_gc(), &target);
                     // Steps 4-5. Set the resumption steps to null and invoke them.
-                    iframe.resume_lazy_load(cx);
+                    if let Some(iframe) = iframe {
+                        iframe.resume_lazy_load(cx);
+                    } else if let Some(image) = image {
+                        image.resume_lazy_load(cx);
+                    }
                 }
             },
         }

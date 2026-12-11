@@ -165,6 +165,13 @@ impl TokenSink for PrefetchSink {
                 TokenSinkResult::RawData(RawKind::ScriptData)
             },
             (TagKind::StartTag, &local_name!("img")) if self.prefetching.get() => {
+                // Lazy images are fetched on viewport proximity.
+                let lazy = self
+                    .get_attr(tag, local_name!("loading"))
+                    .is_some_and(|attr| attr.value.eq_ignore_ascii_case("lazy"));
+                if lazy {
+                    return TokenSinkResult::Continue;
+                }
                 if let Some(url) = self.get_url(tag, local_name!("src")) {
                     debug!("Prefetch {} {}", tag.name, url);
                     let request = create_a_potential_cors_request(
