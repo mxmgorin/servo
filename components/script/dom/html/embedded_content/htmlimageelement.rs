@@ -1325,8 +1325,6 @@ impl HTMLImageElement {
         else {
             return;
         };
-        self.owner_document()
-            .stop_intersection_observing_a_lazy_loading_element(cx.no_gc(), self.upcast());
         self.fetch_image(cx, &url);
     }
 
@@ -2022,6 +2020,9 @@ impl VirtualMethods for HTMLImageElement {
                     return;
                 }
 
+                // The observer would otherwise keep the element after its steps are gone.
+                self.owner_document()
+                    .stop_intersection_observing_a_lazy_loading_element(cx.no_gc(), self.upcast());
                 // Steps 1-4. Take the lazy load resumption steps, return if there are none,
                 // otherwise set them to null and invoke them.
                 self.resume_lazy_load(cx);
