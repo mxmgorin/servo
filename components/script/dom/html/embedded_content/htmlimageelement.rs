@@ -677,7 +677,7 @@ impl HTMLImageElement {
     ) {
         // Step 27. Let delay load event be true if the img's lazy loading attribute is in the Eager
         // state, or if scripting is disabled for the img, and false otherwise.
-        let will_lazy_load = self.will_lazy_load_element_steps();
+        let will_lazy_load = self.upcast::<Element>().will_lazy_load_element_steps();
         let delay_load_event = !will_lazy_load;
 
         match self.image_request.get() {
@@ -1308,22 +1308,6 @@ impl HTMLImageElement {
                 // Step 16.7. Fire an event named load at the img element.
                 this.upcast::<EventTarget>().fire_event(cx, atom!("load"));
             }));
-    }
-
-    /// <https://html.spec.whatwg.org/multipage/#will-lazy-load-element-steps>
-    fn will_lazy_load_element_steps(&self) -> bool {
-        // Step 1. If scripting is disabled for element, then return false.
-        if !self.owner_document().scripting_enabled() {
-            return false;
-        }
-        // The lazy load observer never sees an intersection when the top-level document lives
-        // in another script thread.
-        if self.owner_window().top_level_document_if_local().is_none() {
-            return false;
-        }
-        // Step 2. If element's lazy loading attribute is in the Lazy state, then return true.
-        // Step 3. Return false.
-        self.Loading() == "lazy"
     }
 
     /// <https://html.spec.whatwg.org/multipage/#lazy-load-resumption-steps>

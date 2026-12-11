@@ -1855,6 +1855,24 @@ impl Element {
         self.is_html_element() && self.upcast::<Node>().is_in_html_doc()
     }
 
+    /// Whether this element's load is deferred until it nears the viewport.
+    /// <https://html.spec.whatwg.org/multipage/#will-lazy-load-element-steps>
+    pub(crate) fn will_lazy_load_element_steps(&self) -> bool {
+        // Step 1. If scripting is disabled for element, then return false.
+        if !self.owner_document().scripting_enabled() {
+            return false;
+        }
+        // The lazy load observer never sees an intersection when the top-level document lives
+        // in another script thread.
+        if self.owner_window().top_level_document_if_local().is_none() {
+            return false;
+        }
+        // Step 2. If element's lazy loading attribute is in the Lazy state, then return true.
+        // Step 3. Return false.
+        self.get_attribute_string_value(&local_name!("loading"))
+            .is_some_and(|value| value.eq_ignore_ascii_case("lazy"))
+    }
+
     pub(crate) fn local_name(&self) -> &LocalName {
         &self.local_name
     }
