@@ -1095,8 +1095,18 @@ impl HTMLImageElement {
             return;
         };
 
-        // A fetch deferred before this change would overwrite the request upgraded below.
-        self.cancel_lazy_load(cx.no_gc());
+        // A deferred image shows nothing yet, so the new source only replaces what it will fetch.
+        if self.has_lazy_load_resumption_steps() {
+            *self.lazy_load_resumption_url.safe_borrow_mut(cx.no_gc()) = Some(image_url.clone());
+            {
+                let mut current_request = self.current_request.safe_borrow_mut(cx.no_gc());
+                current_request.parsed_url = Some(image_url);
+                current_request.source_url = Some(selected_source.clone());
+                current_request.current_pixel_density = Some(selected_pixel_density);
+            }
+            *self.last_selected_source.safe_borrow_mut(cx.no_gc()) = Some(selected_source);
+            return;
+        }
 
         // Step 13. Set the element's pending request to image request.
         self.image_request.set(ImageRequestPhase::Pending);
