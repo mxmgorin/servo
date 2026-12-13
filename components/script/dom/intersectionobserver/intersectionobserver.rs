@@ -464,19 +464,11 @@ impl IntersectionObserver {
                     }
                     let target = entry.Target();
                     // Servo only lazy loads iframes so far.
-                    let Some(iframe) = target.downcast::<HTMLIFrameElement>() else {
-                        continue;
-                    };
-                    // Step 2. If resumptionSteps is null, then continue.
-                    if !iframe.has_lazy_load_resumption_steps() {
-                        continue;
+                    // Steps 2-5. If entry.target has resumption steps, stop
+                    // intersection-observing it, set the steps to null and invoke them.
+                    if let Some(iframe) = target.downcast::<HTMLIFrameElement>() {
+                        iframe.resume_lazy_load(cx);
                     }
-                    // Step 3. Stop intersection-observing entry.target.
-                    target
-                        .owner_document()
-                        .stop_intersection_observing_a_lazy_loading_element(cx.no_gc(), &target);
-                    // Steps 4-5. Set the resumption steps to null and invoke them.
-                    iframe.resume_lazy_load(cx);
                 }
             },
         }

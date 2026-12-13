@@ -126,7 +126,7 @@ impl HTMLIFrameElement {
     }
 
     /// <https://html.spec.whatwg.org/multipage/#lazy-load-resumption-steps>
-    pub(crate) fn has_lazy_load_resumption_steps(&self) -> bool {
+    fn has_lazy_load_resumption_steps(&self) -> bool {
         !matches!(
             self.lazy_load_resumption_steps.get(),
             LazyLoadResumptionSteps::None
@@ -134,8 +134,17 @@ impl HTMLIFrameElement {
     }
 
     /// Run and clear this iframe's lazy load resumption steps, if it has any.
+    /// Stops intersection-observing the iframe when it has steps.
     /// <https://html.spec.whatwg.org/multipage/#lazy-load-resumption-steps>
     pub(crate) fn resume_lazy_load(&self, cx: &mut JSContext) {
+        if !self.has_lazy_load_resumption_steps() {
+            return;
+        }
+        self.owner_document()
+            .stop_intersection_observing_a_lazy_loading_element(
+                cx.no_gc(),
+                self.upcast::<Element>(),
+            );
         let previous_resumption_steps = self
             .lazy_load_resumption_steps
             .replace(LazyLoadResumptionSteps::None);
