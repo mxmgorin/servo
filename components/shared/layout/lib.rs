@@ -233,10 +233,40 @@ pub struct PendingRasterizationImage {
 
 #[derive(Clone, Copy, Debug, MallocSizeOf)]
 pub struct MediaFrame {
-    pub image_key: webrender_api::ImageKey,
+    pub image: PictureImage,
     pub width: i32,
     pub height: i32,
     pub load_time: Option<CrossProcessInstant>,
+}
+
+/// The WebRender images a replaced element's picture is painted from.
+#[derive(Clone, Copy, Debug, MallocSizeOf)]
+pub enum PictureImage {
+    /// One image in a format WebRender paints directly.
+    Single(webrender_api::ImageKey),
+    /// One R8 image per plane of a YUV 4:2:0 frame.
+    Yuv(YuvImage),
+}
+
+impl PictureImage {
+    /// Returns every image key the picture is painted from.
+    pub fn keys(self) -> impl Iterator<Item = webrender_api::ImageKey> {
+        let keys = match self {
+            Self::Single(key) => [Some(key), None, None],
+            Self::Yuv(yuv) => [Some(yuv.y), Some(yuv.u), Some(yuv.v)],
+        };
+        keys.into_iter().flatten()
+    }
+}
+
+/// The planes of a YUV 4:2:0 frame as WebRender images, with the encoding that maps them to RGB.
+#[derive(Clone, Copy, Debug, MallocSizeOf)]
+pub struct YuvImage {
+    pub y: webrender_api::ImageKey,
+    pub u: webrender_api::ImageKey,
+    pub v: webrender_api::ImageKey,
+    pub color_space: webrender_api::YuvColorSpace,
+    pub range: webrender_api::ColorRange,
 }
 
 pub struct MediaMetadata {

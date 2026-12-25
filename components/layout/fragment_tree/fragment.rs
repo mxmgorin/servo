@@ -10,7 +10,7 @@ use app_units::Au;
 use atomic_refcell::AtomicRef;
 use euclid::{Point2D, Rect, Size2D};
 use fonts::{FontRef, ShapedTextSlice};
-use layout_api::BoxAreaType;
+use layout_api::{BoxAreaType, PictureImage};
 use malloc_size_of_derive::MallocSizeOf;
 use servo_arc::Arc as ServoArc;
 use servo_base::cross_process_instant::CrossProcessInstant;
@@ -22,7 +22,7 @@ use style::Zero;
 use style::logical_geometry::{LogicalPoint, WritingMode};
 use style::properties::ComputedValues;
 use style_traits::CSSPixel;
-use webrender_api::{FontInstanceKey, ImageKey};
+use webrender_api::FontInstanceKey;
 
 use super::{BaseFragment, BoxFragment, HoistedSharedFragment, PositioningFragment, Tag};
 use crate::SharedStyle;
@@ -153,7 +153,7 @@ pub(crate) struct ImageFragment {
     /// selected.
     pub selected_style: SharedStyle,
     pub clip: PhysicalRect<Au>,
-    pub image_key: Option<ImageKey>,
+    pub image: Option<PictureImage>,
     pub showing_broken_image_icon: bool,
     pub url: Option<ServoUrl>,
     pub load_time: Option<CrossProcessInstant>,

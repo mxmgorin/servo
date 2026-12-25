@@ -14,7 +14,7 @@ pub(crate) use clip::ClipId;
 use euclid::{Box2D, Point2D, Rect, Scale, SideOffsets2D, Size2D, UnknownUnit, Vector2D};
 use fonts::{FontMetrics, ShapedTextSlice, TypographicMode};
 use gradient::WebRenderGradient;
-use layout_api::ReflowStatistics;
+use layout_api::{PictureImage, ReflowStatistics};
 use paint_api::display_list::{PaintDisplayListInfo, SpatialTreeNodeInfo, TouchAction};
 use servo_arc::Arc as ServoArc;
 use servo_base::cross_process_instant::CrossProcessInstant;
@@ -1083,15 +1083,26 @@ impl PaintTraversalHandler for DisplayListBuilder<'_> {
             .to_webrender();
         let common = self.common_properties(state, clip, &style);
 
-        if let Some(image_key) = fragment.image_key {
-            self.wr().push_image(
-                &common,
-                rect,
-                image_rendering,
-                wr::AlphaType::PremultipliedAlpha,
-                image_key,
-                wr::ColorF::WHITE,
-            );
+        if let Some(image) = fragment.image {
+            match image {
+                PictureImage::Single(image_key) => self.wr().push_image(
+                    &common,
+                    rect,
+                    image_rendering,
+                    wr::AlphaType::PremultipliedAlpha,
+                    image_key,
+                    wr::ColorF::WHITE,
+                ),
+                PictureImage::Yuv(yuv) => self.wr().push_yuv_image(
+                    &common,
+                    rect,
+                    wr::YuvData::PlanarYCbCr(yuv.y, yuv.u, yuv.v),
+                    wr::ColorDepth::Color8,
+                    yuv.color_space,
+                    yuv.range,
+                    image_rendering,
+                ),
+            }
 
             if self
                 .paint_timing_handler

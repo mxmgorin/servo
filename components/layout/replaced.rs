@@ -9,7 +9,9 @@ use app_units::{Au, MAX_AU};
 use data_url::DataUrl;
 use embedder_traits::ViewportDetails;
 use euclid::{Scale, Size2D};
-use layout_api::{IFrameSize, LayoutElement, LayoutImageDestination, LayoutNode, SVGElementData};
+use layout_api::{
+    IFrameSize, LayoutElement, LayoutImageDestination, LayoutNode, PictureImage, SVGElementData,
+};
 use malloc_size_of_derive::MallocSizeOf;
 use net_traits::image_cache::{Image, ImageOrMetadataAvailable, VectorImage};
 use net_traits::request::InternalRequest;
@@ -146,7 +148,7 @@ pub(crate) struct ImageInfo {
 
 #[derive(Debug, MallocSizeOf)]
 pub(crate) struct VideoInfo {
-    pub image_key: Option<ImageKey>,
+    pub image: Option<PictureImage>,
     pub poster_or_src_url: Option<ServoUrl>,
     pub frame_load_time: Option<CrossProcessInstant>,
 }
@@ -549,7 +551,7 @@ impl ReplacedContents {
                             style: style.clone().into(),
                             selected_style: self.selected_style.clone(),
                             clip,
-                            image_key: Some(image_key),
+                            image: Some(PictureImage::Single(image_key)),
                             showing_broken_image_icon: image_info.showing_broken_image_icon,
                             url: image_info.url.clone(),
                             load_time: image_info.load_time,
@@ -569,7 +571,7 @@ impl ReplacedContents {
                         style: style.clone().into(),
                         selected_style: self.selected_style.clone(),
                         clip,
-                        image_key: video_info.image_key,
+                        image: video_info.image,
                         showing_broken_image_icon: false,
                         url: video_info.poster_or_src_url.clone(),
                         load_time: video_info.frame_load_time,
@@ -622,7 +624,7 @@ impl ReplacedContents {
                         style: style.clone().into(),
                         selected_style: self.selected_style.clone(),
                         clip,
-                        image_key: Some(image_key),
+                        image: Some(PictureImage::Single(image_key)),
                         showing_broken_image_icon: false,
                         url: None,
                         load_time: None,
@@ -680,7 +682,7 @@ impl ReplacedContents {
                                 style: style.clone().into(),
                                 selected_style: self.selected_style.clone(),
                                 clip,
-                                image_key: Some(image_key),
+                                image: Some(PictureImage::Single(image_key)),
                                 showing_broken_image_icon: false,
                                 url: None,
                                 load_time: None,

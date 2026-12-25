@@ -5,7 +5,7 @@
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
 use euclid::default::Size2D;
-use layout_api::MediaFrame;
+use layout_api::{MediaFrame, PictureImage};
 use media::{GLPlayerMsg, GLPlayerMsgForward, WindowGLContext};
 use paint_api::{CrossProcessPaintApi, ImageUpdate, SerializableImageData};
 use pixels::RasterImage;
@@ -14,7 +14,7 @@ use servo_base::id::WebViewId;
 use servo_media::player::video::{VideoFrame, VideoFrameRenderer};
 use webrender_api::{
     ExternalImageData, ExternalImageId, ExternalImageType, ImageBufferKind, ImageDescriptor,
-    ImageDescriptorFlags, ImageFormat, ImageKey,
+    ImageDescriptorFlags, ImageFormat,
 };
 
 use crate::tasks::task_source::SendableTaskSource;
@@ -77,8 +77,8 @@ pub(crate) struct MediaFrameRenderer {
     paint_api: CrossProcessPaintApi,
     player_context: WindowGLContext,
     current_frame: Option<MediaFrame>,
-    old_frame: Option<ImageKey>,
-    very_old_frame: Option<ImageKey>,
+    old_frame: Option<MediaFrame>,
+    very_old_frame: Option<MediaFrame>,
     current_frame_holder: Option<FrameHolder>,
     /// <https://html.spec.whatwg.org/multipage/#poster-frame>
     poster_frame: Option<MediaFrame>,
@@ -186,15 +186,15 @@ impl MediaFrameRenderer {
         let mut updates = smallvec::smallvec![];
 
         if let Some(current_frame) = self.current_frame.take() {
-            updates.push(ImageUpdate::DeleteImage(current_frame.image_key));
+            updates.extend(current_frame.image.keys().map(ImageUpdate::DeleteImage));
         }
 
-        if let Some(old_image_key) = self.old_frame.take() {
-            updates.push(ImageUpdate::DeleteImage(old_image_key));
+        if let Some(old_frame) = self.old_frame.take() {
+            updates.extend(old_frame.image.keys().map(ImageUpdate::DeleteImage));
         }
 
-        if let Some(very_old_image_key) = self.very_old_frame.take() {
-            updates.push(ImageUpdate::DeleteImage(very_old_image_key));
+        if let Some(very_old_frame) = self.very_old_frame.take() {
+            updates.extend(very_old_frame.image.keys().map(ImageUpdate::DeleteImage));
         }
 
         if !updates.is_empty() {
@@ -206,7 +206,7 @@ impl MediaFrameRenderer {
     pub(crate) fn set_poster_frame(&mut self, image: Option<Arc<RasterImage>>) {
         self.poster_frame = image.and_then(|image| {
             image.id.map(|image_key| MediaFrame {
-                image_key,
+                image: PictureImage::Single(image_key),
                 width: image.metadata.width as i32,
                 height: image.metadata.height as i32,
                 load_time: image.load_time,
@@ -231,10 +231,10 @@ impl VideoFrameRenderer for MediaFrameRenderer {
 
         let mut updates = smallvec::smallvec![];
 
-        if let Some(old_image_key) =
+        if let Some(very_old_frame) =
             std::mem::replace(&mut self.very_old_frame, self.old_frame.take())
         {
-            updates.push(ImageUpdate::DeleteImage(old_image_key));
+            updates.extend(very_old_frame.image.keys().map(ImageUpdate::DeleteImage));
         }
 
         let descriptor = ImageDescriptor::new(
@@ -245,13 +245,15 @@ impl VideoFrameRenderer for MediaFrameRenderer {
         );
 
         match &mut self.current_frame {
-            Some(current_frame)
-                if current_frame.width == frame.get_width() &&
-                    current_frame.height == frame.get_height() =>
-            {
+            Some(MediaFrame {
+                image: PictureImage::Single(image_key),
+                width,
+                height,
+                ..
+            }) if *width == frame.get_width() && *height == frame.get_height() => {
                 if !frame.is_gl_texture() {
                     updates.push(ImageUpdate::UpdateImage(
-                        current_frame.image_key,
+                        *image_key,
                         descriptor,
                         SerializableImageData::Raw(GenericSharedMemory::from_arc_vec(
                             frame.get_data(),
@@ -264,12 +266,12 @@ impl VideoFrameRenderer for MediaFrameRenderer {
                     .get_or_insert_with(|| FrameHolder::new(frame.clone()))
                     .set(frame);
 
-                if let Some(old_image_key) = self.old_frame.take() {
-                    updates.push(ImageUpdate::DeleteImage(old_image_key));
+                if let Some(old_frame) = self.old_frame.take() {
+                    updates.extend(old_frame.image.keys().map(ImageUpdate::DeleteImage));
                 }
             },
             Some(current_frame) => {
-                self.old_frame = Some(current_frame.image_key);
+                self.old_frame = Some(*current_frame);
 
                 let Some(new_image_key) =
                     self.paint_api.generate_image_key_blocking(self.webview_id)
@@ -278,7 +280,7 @@ impl VideoFrameRenderer for MediaFrameRenderer {
                 };
 
                 /* update current_frame */
-                current_frame.image_key = new_image_key;
+                current_frame.image = PictureImage::Single(new_image_key);
                 current_frame.width = frame.get_width();
                 current_frame.height = frame.get_height();
 
@@ -326,7 +328,7 @@ impl VideoFrameRenderer for MediaFrameRenderer {
                 };
 
                 self.current_frame = Some(MediaFrame {
-                    image_key,
+                    image: PictureImage::Single(image_key),
                     width: frame.get_width(),
                     height: frame.get_height(),
                     load_time: None,
