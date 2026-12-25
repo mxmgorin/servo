@@ -5,16 +5,17 @@
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
 use euclid::default::Size2D;
-use layout_api::{MediaFrame, PictureImage};
+use layout_api::{MediaFrame, PictureImage, YuvImage};
 use media::{GLPlayerMsg, GLPlayerMsgForward, WindowGLContext};
 use paint_api::{CrossProcessPaintApi, ImageUpdate, SerializableImageData};
 use pixels::RasterImage;
 use servo_base::generic_channel::{GenericCallback, GenericSharedMemory};
 use servo_base::id::WebViewId;
-use servo_media::player::video::{VideoFrame, VideoFrameRenderer};
+use servo_media::player::video::{VideoFrame, VideoFrameRenderer, YuvColorSpace, YuvRange};
+use smallvec::SmallVec;
 use webrender_api::{
-    ExternalImageData, ExternalImageId, ExternalImageType, ImageBufferKind, ImageDescriptor,
-    ImageDescriptorFlags, ImageFormat,
+    ColorRange, ExternalImageData, ExternalImageId, ExternalImageType, ImageBufferKind,
+    ImageDescriptor, ImageDescriptorFlags, ImageFormat,
 };
 
 use crate::tasks::task_source::SendableTaskSource;
@@ -213,6 +214,92 @@ impl MediaFrameRenderer {
             })
         });
     }
+
+    /// Uploads a YUV frame as one R8 image per plane, under new keys when the size or format
+    /// changed.
+    fn render_yuv(&mut self, frame: VideoFrame, updates: &mut SmallVec<[ImageUpdate; 1]>) {
+        let Some(yuv) = frame.get_yuv() else {
+            return;
+        };
+        let (width, height) = (frame.get_width(), frame.get_height());
+        let plane = |width, height| {
+            ImageDescriptor::new(
+                width,
+                height,
+                ImageFormat::R8,
+                ImageDescriptorFlags::empty(),
+            )
+        };
+        let luma = plane(width, height);
+        let chroma = plane((width + 1) / 2, (height + 1) / 2);
+        let planes = [(luma, &yuv.y), (chroma, &yuv.u), (chroma, &yuv.v)];
+        let shared = |data: &Arc<Vec<u8>>| {
+            SerializableImageData::Raw(GenericSharedMemory::from_arc_vec(data.clone()))
+        };
+
+        match self.current_frame {
+            Some(MediaFrame {
+                image: image @ PictureImage::Yuv(_),
+                width: current_width,
+                height: current_height,
+                ..
+            }) if current_width == width && current_height == height => {
+                for (key, (descriptor, data)) in image.keys().zip(planes) {
+                    updates.push(ImageUpdate::UpdateImage(
+                        key,
+                        descriptor,
+                        shared(data),
+                        None,
+                    ));
+                }
+                if let Some(old_frame) = self.old_frame.take() {
+                    updates.extend(old_frame.image.keys().map(ImageUpdate::DeleteImage));
+                }
+            },
+            _ => {
+                let new_key = || self.paint_api.generate_image_key_blocking(self.webview_id);
+                let (Some(y), Some(u), Some(v)) = (new_key(), new_key(), new_key()) else {
+                    return;
+                };
+                self.old_frame = self.current_frame;
+                let new_frame = MediaFrame {
+                    image: PictureImage::Yuv(YuvImage {
+                        y,
+                        u,
+                        v,
+                        color_space: webrender_color_space(yuv.color_space),
+                        range: webrender_color_range(yuv.range),
+                    }),
+                    width,
+                    height,
+                    load_time: None,
+                };
+                for (key, (descriptor, data)) in new_frame.image.keys().zip(planes) {
+                    updates.push(ImageUpdate::AddImage(key, descriptor, shared(data), false));
+                }
+                self.current_frame = Some(new_frame);
+            },
+        }
+
+        self.current_frame_holder
+            .get_or_insert_with(|| FrameHolder::new(frame.clone()))
+            .set(frame);
+    }
+}
+
+fn webrender_color_space(color_space: YuvColorSpace) -> webrender_api::YuvColorSpace {
+    match color_space {
+        YuvColorSpace::Rec601 => webrender_api::YuvColorSpace::Rec601,
+        YuvColorSpace::Rec709 => webrender_api::YuvColorSpace::Rec709,
+        YuvColorSpace::Rec2020 => webrender_api::YuvColorSpace::Rec2020,
+    }
+}
+
+fn webrender_color_range(range: YuvRange) -> ColorRange {
+    match range {
+        YuvRange::Limited => ColorRange::Limited,
+        YuvRange::Full => ColorRange::Full,
+    }
 }
 
 impl Drop for MediaFrameRenderer {
@@ -235,6 +322,13 @@ impl VideoFrameRenderer for MediaFrameRenderer {
             std::mem::replace(&mut self.very_old_frame, self.old_frame.take())
         {
             updates.extend(very_old_frame.image.keys().map(ImageUpdate::DeleteImage));
+        }
+
+        if frame.get_yuv().is_some() {
+            self.render_yuv(frame, &mut updates);
+            self.paint_api
+                .update_images(self.webview_id.into(), updates);
+            return;
         }
 
         let descriptor = ImageDescriptor::new(

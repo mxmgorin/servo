@@ -148,7 +148,7 @@ impl HTMLVideoElement {
         match self.last_frame.borrow().as_ref() {
             Some(frame) => {
                 let size = Size2D::new(frame.get_width() as u32, frame.get_height() as u32);
-                if !frame.is_gl_texture() {
+                if let Some(data) = frame.get_bgra() {
                     let alpha_mode = SnapshotAlphaMode::Transparent {
                         premultiplied: false,
                     };
@@ -157,7 +157,7 @@ impl HTMLVideoElement {
                         size.cast(),
                         SnapshotPixelFormat::BGRA,
                         alpha_mode,
-                        frame.get_data().to_vec(),
+                        data.to_vec(),
                     ))
                 } else {
                     // XXX(victor): here we only have the GL texture ID.
