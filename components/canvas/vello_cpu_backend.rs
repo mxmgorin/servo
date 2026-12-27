@@ -16,7 +16,7 @@ use profile_traits::mem::ReportKind;
 use servo_base::generic_channel::GenericSharedMemory;
 use servo_canvas_traits::canvas::{
     CompositionOptions, CompositionOrBlending, CompositionStyle, FillOrStrokeStyle, FillRule,
-    LineOptions, Path, ShadowOptions, TextRun,
+    LineOptions, Path, TextRun,
 };
 use servo_config::pref;
 use vello_cpu::{RenderSettings, kurbo, peniko};
@@ -271,22 +271,6 @@ impl GenericDrawTarget for VelloCPUDrawTarget {
         })
     }
 
-    fn draw_surface_with_shadow(
-        &self,
-        _surface: Self::SourceSurface,
-        _dest: &Point2D<f32>,
-        _shadow_options: ShadowOptions,
-        _composition_options: CompositionOptions,
-    ) {
-        log::warn!("no support for drawing shadows");
-        /*
-        We will need to do some changes to support drawing shadows with vello, as current abstraction is made for azure.
-        In vello we do not need new draw target (we will use layers) and we need to pass whole rect.
-        offsets will be applied to rect directly. shadow blur will be passed directly to let backend do transforms.
-        */
-        // self_.scene.draw_blurred_rounded_rect(self_.transform, rect, color, 0.0, sigma);
-    }
-
     fn fill(
         &mut self,
         path: &Path,
@@ -500,18 +484,6 @@ impl GenericDrawTarget for VelloCPUDrawTarget {
             },
             self.pixmap().to_vec(),
         )
-    }
-
-    fn surface(&mut self) -> Self::SourceSurface {
-        self.pixmap(); // sync pixmap
-        Arc::new(vello_cpu::Pixmap::from_parts(
-            self.pixmap
-                .clone()
-                .take_rgba8(peniko::ImageAlphaType::AlphaPremultiplied),
-            self.pixmap.width(),
-            self.pixmap.height(),
-            vello_cpu::PixelMetadata::new(peniko::ImageAlphaType::AlphaPremultiplied, true),
-        ))
     }
 
     fn create_source_surface_from_data(&self, data: Snapshot) -> Option<Self::SourceSurface> {

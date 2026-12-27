@@ -1092,3 +1092,33 @@
     @assert pixel 5,5 ==~ 0,255,0,255;
     @assert pixel 50,25 ==~ 0,255,0,255;
   expected: green
+
+- name: 2d.shadow.shape.strokeRect
+  desc: strokeRect draws the rectangle when shadows are enabled
+  code: |
+    ctx.fillStyle = '#f00';
+    ctx.fillRect(0, 0, 100, 50);
+    ctx.shadowColor = '#f00';
+    ctx.shadowOffsetY = 50;
+    ctx.strokeStyle = '#0f0';
+    ctx.lineWidth = 50;
+    ctx.strokeRect(25, 24, 50, 2);
+
+    @assert pixel 50,25 == 0,255,0,255;
+  expected: green
+
+- name: 2d.shadow.shape.drawImage
+  desc: drawImage draws the image when shadows are enabled
+  images:
+  - green.png
+  code: |
+    ctx.fillStyle = '#f00';
+    ctx.fillRect(0, 0, 100, 50);
+    ctx.shadowColor = '#f00';
+    ctx.shadowOffsetY = 50;
+    {{ load_image }}
+    ctx.drawImage(img, 0, 0);
+
+    @assert pixel 50,25 == 0,255,0,255;
+  expected: green
+  variants: *load-image-variant-definition
